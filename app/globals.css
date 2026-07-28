@@ -1,0 +1,28 @@
+:root {
+  --ink: #12261E;
+  --paper: #F6F3EA;
+  --ledger: #1B4332;
+  --mint: #3D9970;
+  --rust: #B5533C;
+  --line: #D8D2C0;
+  --faint: #8C8570;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  padding: 0;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+}
+
+button, input {
+  font-family: inherit;
+}
+
+input:focus, button:focus-visible {
+  outline: 2px solid var(--ledger);
+  outline-offset: 1px;
+}
