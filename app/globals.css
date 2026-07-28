@@ -26,3 +26,65 @@ input:focus, button:focus-visible {
   outline: 2px solid var(--ledger);
   outline-offset: 1px;
 }
+
+input:focus {
+  border-color: var(--ledger) !important;
+  box-shadow: 0 0 0 3px rgba(27,67,50,0.12);
+}
+
+button {
+  transition: transform 0.1s ease, opacity 0.15s ease, background-color 0.15s ease;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ledger-icon-btn:hover {
+  background: rgba(0,0,0,0.06) !important;
+}
+
+.ledger-fab:hover:not(:disabled) {
+  box-shadow: 0 10px 24px rgba(18,38,30,0.4) !important;
+}
+
+.ledger-fab:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+@keyframes ledgerFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ledgerBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ledgerSheetIn {
+  from { opacity: 0; transform: translateY(24px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ledgerShimmer {
+  0% { background-position: -200px 0; }
+  100% { background-position: 200px 0; }
+}
+
+.ledger-skeleton {
+  background: linear-gradient(90deg, #EFEBDF 25%, #F6F3EA 37%, #EFEBDF 63%);
+  background-size: 400px 100%;
+  animation: ledgerShimmer 1.2s ease-in-out infinite;
+}
+
+.ledger-row-enter {
+  animation: ledgerFadeIn 0.2s ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

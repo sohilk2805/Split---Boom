@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Users, ArrowRight, X, UserPlus, Wallet } from "lucide-react";
-import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary } from "@/components/ui";
+import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, CURRENCIES, SkeletonList } from "@/components/ui";
 import { getMe, setMe as saveMe, clearMe } from "@/lib/session";
 
 export default function HomePage() {
@@ -16,6 +16,7 @@ export default function HomePage() {
   const [groupName, setGroupName] = useState("");
   const [members, setMembers] = useState([]);
   const [newMember, setNewMember] = useState("");
+  const [currency, setCurrency] = useState("INR");
   const [loadingGroups, setLoadingGroups] = useState(true);
 
   useEffect(() => {
@@ -51,15 +52,22 @@ export default function HomePage() {
     setMeState(user);
   }
 
+  const [creating, setCreating] = useState(false);
+
   async function createGroup() {
-    if (!groupName.trim() || members.length < 2) return;
-    const res = await fetch("/api/groups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: groupName, memberNames: members }),
-    });
-    const group = await res.json();
-    router.push(`/g/${group.id}`);
+    if (!groupName.trim() || members.length < 2 || creating) return;
+    setCreating(true);
+    try {
+      const res = await fetch("/api/groups", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: groupName, memberNames: members, currency }),
+      });
+      const group = await res.json();
+      router.push(`/g/${group.id}`);
+    } catch {
+      setCreating(false);
+    }
   }
 
   if (me === undefined) {
@@ -155,6 +163,7 @@ export default function HomePage() {
         }
       />
       <div style={{ padding: 16, flex: 1 }}>
+        {loadingGroups && <SkeletonList count={3} height={70} />}
         {!loadingGroups && groups.length === 0 && (
           <div style={{ textAlign: "center", marginTop: 60, color: "var(--faint)" }}>
             <Users size={36} style={{ marginBottom: 10, opacity: 0.5 }} />
@@ -162,6 +171,7 @@ export default function HomePage() {
             <div style={{ fontSize: 13 }}>Start one to split your first expense.</div>
           </div>
         )}
+        {!loadingGroups && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {groups.map((g) => (
             <button
@@ -197,17 +207,32 @@ export default function HomePage() {
               </div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 600, fontSize: 15 }}>{g.name}</div>
-                <div style={{ fontSize: 12, color: "var(--faint)" }}>{g.members.length} people</div>
+                <div style={{ fontSize: 12, color: "var(--faint)" }}>
+                  {g.members.length} people · {g.currency}
+                </div>
               </div>
               <ArrowRight size={16} color="var(--faint)" />
             </button>
           ))}
         </div>
+        )}
       </div>
       <Fab onClick={() => setShowCreate(true)} icon={<Plus size={24} />} />
       {showCreate && (
         <Sheet title="New group" onClose={() => setShowCreate(false)}>
           <input style={inputStyle} placeholder="Group name (e.g. Goa Trip)" value={groupName} onChange={(e) => setGroupName(e.target.value)} />
+          <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Currency</div>
+          <select
+            value={currency}
+            onChange={(e) => setCurrency(e.target.value)}
+            style={{ ...inputStyle, appearance: "auto" }}
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.code} ({c.symbol.trim()})
+              </option>
+            ))}
+          </select>
           <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Members</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
             {members.map((m) => (
@@ -260,8 +285,8 @@ export default function HomePage() {
               <UserPlus size={18} />
             </button>
           </div>
-          <button style={{ ...btnPrimary, marginTop: 16 }} onClick={createGroup}>
-            Create group
+          <button style={{ ...btnPrimary, marginTop: 16, opacity: creating ? 0.6 : 1 }} onClick={createGroup} disabled={creating}>
+            {creating ? "Creating…" : "Create group"}
           </button>
         </Sheet>
       )}

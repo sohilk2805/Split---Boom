@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, use as usePromise } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Receipt, ArrowRight, Check, X, UserPlus } from "lucide-react";
-import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, fmt } from "@/components/ui";
+import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, fmt, SkeletonList, SkeletonRow } from "@/components/ui";
 import { getMe } from "@/lib/session";
 import { computeBalances, simplifyDebts } from "@/lib/balances";
 
@@ -66,20 +66,39 @@ export default function GroupPage({ params }) {
   }
 
   async function recordSettlement(txn) {
-    await fetch(`/api/groups/${groupId}/settlements`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fromId: txn.fromId, toId: txn.toId, amount: txn.amount }),
-    });
+    const optimistic = {
+      id: `optimistic-${Date.now()}`,
+      fromId: txn.fromId,
+      toId: txn.toId,
+      amount: txn.amount,
+      from: { id: txn.fromId, name: txn.from },
+      to: { id: txn.toId, name: txn.to },
+    };
+    setGroup((prev) => ({ ...prev, settlements: [...prev.settlements, optimistic] }));
     setSettleTxn(null);
-    load();
+
+    try {
+      const res = await fetch(`/api/groups/${groupId}/settlements`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fromId: txn.fromId, toId: txn.toId, amount: txn.amount }),
+      });
+      if (!res.ok) throw new Error("settlement failed");
+      load(); // quietly reconcile with the real record (real id, timestamp)
+    } catch {
+      // roll back the optimistic entry if the save actually failed
+      setGroup((prev) => ({ ...prev, settlements: prev.settlements.filter((s) => s.id !== optimistic.id) }));
+    }
   }
 
   if (!me || !group) {
     return (
       <Screen>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh", color: "var(--faint)" }}>
-          Loading…
+        <TopBar title="" />
+        <div style={{ padding: "14px 16px 0" }}>
+          <div className="ledger-skeleton" style={{ height: 84, borderRadius: 14, marginBottom: 14 }} />
+          <div className="ledger-skeleton" style={{ height: 36, borderRadius: 8, marginBottom: 14 }} />
+          <SkeletonList count={4} height={64} />
         </div>
       </Screen>
     );
@@ -89,7 +108,15 @@ export default function GroupPage({ params }) {
 
   return (
     <Screen>
-      <TopBar title={group.name} onBack={() => router.push("/")} />
+      <TopBar
+        title={group.name}
+        onBack={() => router.push("/")}
+        right={
+          <div style={{ fontSize: 12, opacity: 0.8, border: "1px solid rgba(246,243,234,0.4)", borderRadius: 20, padding: "3px 10px" }}>
+            {group.currency}
+          </div>
+        }
+      />
       <div style={{ padding: "14px 16px 0" }}>
         <div style={{ background: "var(--ledger)", color: "var(--paper)", borderRadius: 14, padding: 16, marginBottom: 14 }}>
           <div style={{ fontSize: 12, opacity: 0.75, textTransform: "uppercase", letterSpacing: 1 }}>
@@ -103,7 +130,7 @@ export default function GroupPage({ params }) {
               color: myBalance >= 0 ? "#8FD9B0" : "#E9A48D",
             }}
           >
-            {fmt(Math.abs(myBalance))}
+            {fmt(Math.abs(myBalance), group.currency)}
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
@@ -171,14 +198,14 @@ export default function GroupPage({ params }) {
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{e.description}</div>
                       <div style={{ fontSize: 12, color: "var(--faint)" }}>
-                        {e.paidBy.name} paid {fmt(e.amount)}
+                        {e.paidBy.name} paid {fmt(e.amount, group.currency)}
                       </div>
                     </div>
                     {mySplit && (
                       <div style={{ textAlign: "right", fontSize: 13 }}>
                         <div style={{ color: e.paidById === me.id ? "var(--mint)" : "var(--rust)", fontWeight: 600 }}>
                           {e.paidById === me.id ? "lent " : "your share "}
-                          {fmt(e.paidById === me.id ? e.amount - mySplit.amount : mySplit.amount)}
+                          {fmt(e.paidById === me.id ? e.amount - mySplit.amount : mySplit.amount, group.currency)}
                         </div>
                       </div>
                     )}
@@ -208,7 +235,7 @@ export default function GroupPage({ params }) {
                         }}
                       >
                         {v > 0.005 ? "+" : ""}
-                        {fmt(v)}
+                        {fmt(v, group.currency)}
                       </div>
                     </div>
                   );
@@ -263,7 +290,7 @@ export default function GroupPage({ params }) {
                       <ArrowRight size={14} color="var(--faint)" />
                       <span style={{ fontWeight: 600 }}>{t.to}</span>
                       <Avatar name={t.to} size={26} />
-                      <div style={{ flex: 1, textAlign: "right", fontWeight: 700 }}>{fmt(t.amount)}</div>
+                      <div style={{ flex: 1, textAlign: "right", fontWeight: 700 }}>{fmt(t.amount, group.currency)}</div>
                       {(t.fromId === me.id || t.toId === me.id) && (
                         <button
                           onClick={() => setSettleTxn(t)}
@@ -298,7 +325,7 @@ export default function GroupPage({ params }) {
                         <span>
                           {s.from.name} → {s.to.name}
                         </span>
-                        <span>{fmt(s.amount)}</span>
+                        <span>{fmt(s.amount, group.currency)}</span>
                       </div>
                     ))}
                   </div>
@@ -315,15 +342,31 @@ export default function GroupPage({ params }) {
         <AddExpenseSheet
           members={members}
           me={me}
+          currency={group.currency}
           onClose={() => setShowAdd(false)}
           onSave={async (payload) => {
-            await fetch(`/api/groups/${groupId}/expenses`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
+            const optimistic = {
+              id: `optimistic-${Date.now()}`,
+              description: payload.description,
+              amount: payload.amount,
+              paidById: payload.paidById,
+              paidBy: members.find((m) => m.id === payload.paidById),
+              splits: payload.splits.map((s) => ({ userId: s.userId, amount: s.amount })),
+            };
+            setGroup((prev) => ({ ...prev, expenses: [...prev.expenses, optimistic] }));
             setShowAdd(false);
-            load();
+
+            try {
+              const res = await fetch(`/api/groups/${groupId}/expenses`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              if (!res.ok) throw new Error("save failed");
+              load(); // quietly reconcile with the real record
+            } catch {
+              setGroup((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== optimistic.id) }));
+            }
           }}
         />
       )}
@@ -335,7 +378,7 @@ export default function GroupPage({ params }) {
               <strong>{settleTxn.from}</strong> pays <strong>{settleTxn.to}</strong>
             </div>
             <div style={{ fontSize: 30, fontWeight: 700, fontFamily: "Georgia, serif", color: "var(--ledger)" }}>
-              {fmt(settleTxn.amount)}
+              {fmt(settleTxn.amount, group.currency)}
             </div>
           </div>
           <button style={btnPrimary} onClick={() => recordSettlement(settleTxn)}>
@@ -347,7 +390,7 @@ export default function GroupPage({ params }) {
   );
 }
 
-function AddExpenseSheet({ members, me, onClose, onSave }) {
+function AddExpenseSheet({ members, me, currency, onClose, onSave }) {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [paidById, setPaidById] = useState(me.id);
@@ -450,7 +493,7 @@ function AddExpenseSheet({ members, me, onClose, onSave }) {
             <Avatar name={m.name} size={24} />
             <div style={{ flex: 1, fontSize: 14 }}>{m.name}</div>
             {splitType === "equal" && included.includes(m.id) && (
-              <div style={{ fontSize: 13, color: "var(--faint)" }}>{fmt(amt / (included.length || 1))}</div>
+              <div style={{ fontSize: 13, color: "var(--faint)" }}>{fmt(amt / (included.length || 1), currency)}</div>
             )}
             {splitType === "exact" && included.includes(m.id) && (
               <input
@@ -475,7 +518,7 @@ function AddExpenseSheet({ members, me, onClose, onSave }) {
       </div>
       {splitType !== "equal" && amt > 0 && (
         <div style={{ fontSize: 12, color: Math.abs(splitSum - amt) < 0.02 ? "var(--mint)" : "var(--rust)", marginBottom: 12 }}>
-          Split total: {fmt(splitSum)} of {fmt(amt)}
+          Split total: {fmt(splitSum, currency)} of {fmt(amt, currency)}
         </div>
       )}
       <button style={{ ...btnPrimary, opacity: valid ? 1 : 0.5 }} disabled={!valid} onClick={save}>

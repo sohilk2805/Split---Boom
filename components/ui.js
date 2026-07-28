@@ -20,6 +20,7 @@ export function Avatar({ name, size = 36 }) {
         fontWeight: 600,
         fontSize: size * 0.4,
         flexShrink: 0,
+        boxShadow: "0 1px 2px rgba(18,38,30,0.25)",
       }}
     >
       {name ? name[0].toUpperCase() : "?"}
@@ -38,6 +39,7 @@ export function Screen({ children }) {
         position: "relative",
         display: "flex",
         flexDirection: "column",
+        animation: "ledgerFadeIn 0.25s ease both",
       }}
     >
       {children}
@@ -58,10 +60,15 @@ export function TopBar({ title, onBack, right }) {
         display: "flex",
         alignItems: "center",
         gap: 10,
+        boxShadow: "0 2px 10px rgba(18,38,30,0.18)",
       }}
     >
       {onBack ? (
-        <button onClick={onBack} style={{ background: "none", border: "none", color: "var(--paper)", cursor: "pointer", padding: 4 }}>
+        <button
+          onClick={onBack}
+          className="ledger-icon-btn"
+          style={{ background: "none", border: "none", color: "var(--paper)", cursor: "pointer", padding: 4, borderRadius: 8 }}
+        >
           <ChevronLeft size={22} />
         </button>
       ) : (
@@ -73,10 +80,12 @@ export function TopBar({ title, onBack, right }) {
   );
 }
 
-export function Fab({ onClick, icon }) {
+export function Fab({ onClick, icon, disabled }) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
+      className="ledger-fab"
       style={{
         position: "fixed",
         bottom: 24,
@@ -87,11 +96,12 @@ export function Fab({ onClick, icon }) {
         background: "var(--rust)",
         color: "var(--paper)",
         border: "none",
-        boxShadow: "0 6px 16px rgba(18,38,30,0.35)",
+        boxShadow: "0 8px 20px rgba(18,38,30,0.3)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        cursor: "pointer",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.5 : 1,
         zIndex: 20,
       }}
     >
@@ -111,6 +121,7 @@ export function Sheet({ title, onClose, children }) {
         alignItems: "flex-end",
         justifyContent: "center",
         background: "rgba(18,38,30,0.45)",
+        animation: "ledgerBackdropIn 0.18s ease both",
       }}
       onClick={onClose}
     >
@@ -124,17 +135,33 @@ export function Sheet({ title, onClose, children }) {
           background: "var(--paper)",
           borderRadius: "20px 20px 0 0",
           padding: 20,
-          boxShadow: "0 -8px 30px rgba(0,0,0,0.25)",
+          boxShadow: "0 -12px 34px rgba(0,0,0,0.28)",
+          animation: "ledgerSheetIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both",
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
           <div style={{ fontSize: 18, fontWeight: 700, fontFamily: "Georgia, serif" }}>{title}</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink)" }}>
+          <button onClick={onClose} className="ledger-icon-btn" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--ink)", borderRadius: 8 }}>
             <X size={20} />
           </button>
         </div>
         {children}
       </div>
+    </div>
+  );
+}
+
+// Skeleton placeholders shown instantly while data loads, instead of a bare "Loading…" string.
+export function SkeletonRow({ height = 56 }) {
+  return <div className="ledger-skeleton" style={{ height, borderRadius: 12, marginBottom: 8 }} />;
+}
+
+export function SkeletonList({ count = 4, height = 56 }) {
+  return (
+    <div>
+      {Array.from({ length: count }).map((_, i) => (
+        <SkeletonRow key={i} height={height} />
+      ))}
     </div>
   );
 }
@@ -149,6 +176,7 @@ export const inputStyle = {
   color: "var(--ink)",
   boxSizing: "border-box",
   marginBottom: 12,
+  transition: "border-color 0.15s ease, box-shadow 0.15s ease",
 };
 
 export const btnPrimary = {
@@ -161,9 +189,32 @@ export const btnPrimary = {
   fontSize: 15,
   fontWeight: 600,
   cursor: "pointer",
+  transition: "transform 0.1s ease, opacity 0.15s ease",
 };
 
-export function fmt(n) {
+export const CURRENCIES = [
+  { code: "INR", symbol: "₹", locale: "en-IN" },
+  { code: "USD", symbol: "$", locale: "en-US" },
+  { code: "EUR", symbol: "€", locale: "en-IE" },
+  { code: "GBP", symbol: "£", locale: "en-GB" },
+  { code: "AED", symbol: "AED ", locale: "en-AE" },
+  { code: "AUD", symbol: "A$", locale: "en-AU" },
+  { code: "CAD", symbol: "C$", locale: "en-CA" },
+  { code: "SGD", symbol: "S$", locale: "en-SG" },
+  { code: "JPY", symbol: "¥", locale: "en-JP" },
+];
+
+export function currencyMeta(code) {
+  return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
+}
+
+export function fmt(n, currencyCode = "INR") {
+  const { symbol, locale } = currencyMeta(currencyCode);
   const v = Math.round(n * 100) / 100;
-  return (v < 0 ? "-₹" : "₹") + Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const decimals = currencyCode === "JPY" ? 0 : 2;
+  return (
+    (v < 0 ? "-" : "") +
+    symbol +
+    Math.abs(v).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  );
 }
