@@ -15,7 +15,11 @@ export async function GET(req) {
   return NextResponse.json(groups);
 }
 
-const SUPPORTED_CURRENCIES = ["INR", "USD", "EUR", "GBP", "AED", "AUD", "CAD", "SGD", "JPY"];
+const SUPPORTED_CURRENCIES = [
+  "INR", "USD", "EUR", "GBP", "AED", "AUD", "CAD", "SGD", "JPY", "THB", "LKR", "NPR", "PKR",
+  "BDT", "CNY", "HKD", "KRW", "IDR", "MYR", "PHP", "VND", "NZD", "CHF", "SEK", "NOK", "DKK",
+  "ZAR", "SAR", "QAR", "EGP", "TRY", "MXN", "BRL",
+];
 
 // POST /api/groups { name, memberNames: string[], currency? } - creates a group, upserting any new member by name
 export async function POST(req) {

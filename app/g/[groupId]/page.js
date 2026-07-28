@@ -118,16 +118,28 @@ export default function GroupPage({ params }) {
         }
       />
       <div style={{ padding: "14px 16px 0" }}>
-        <div style={{ background: "var(--ledger)", color: "var(--paper)", borderRadius: 14, padding: 16, marginBottom: 14 }}>
-          <div style={{ fontSize: 12, opacity: 0.75, textTransform: "uppercase", letterSpacing: 1 }}>
-            {myBalance >= 0 ? "you are owed" : "you owe"}
+        <div
+          className="ledger-hero"
+          style={{
+            background: "linear-gradient(135deg, var(--ledger) 0%, #163a2c 100%)",
+            color: "var(--paper)",
+            borderRadius: 16,
+            padding: "18px 18px 20px",
+            marginBottom: 16,
+            boxShadow: "0 8px 20px rgba(18,38,30,0.25)",
+          }}
+        >
+          <div style={{ fontSize: 12, opacity: 0.7, textTransform: "uppercase", letterSpacing: 1.5, fontWeight: 600 }}>
+            {myBalance >= 0 ? "You are owed" : "You owe"}
           </div>
           <div
             style={{
-              fontSize: 28,
+              fontSize: 32,
               fontWeight: 700,
               fontFamily: "Georgia, serif",
               color: myBalance >= 0 ? "#8FD9B0" : "#E9A48D",
+              marginTop: 4,
+              letterSpacing: -0.5,
             }}
           >
             {fmt(Math.abs(myBalance), group.currency)}
@@ -171,6 +183,7 @@ export default function GroupPage({ params }) {
                 return (
                   <div
                     key={e.id}
+                    className="ledger-card ledger-row-enter"
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -274,6 +287,7 @@ export default function GroupPage({ params }) {
                   {txns.map((t, i) => (
                     <div
                       key={i}
+                      className="ledger-card"
                       style={{
                         display: "flex",
                         alignItems: "center",

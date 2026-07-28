@@ -202,6 +202,30 @@ export const CURRENCIES = [
   { code: "CAD", symbol: "C$", locale: "en-CA" },
   { code: "SGD", symbol: "S$", locale: "en-SG" },
   { code: "JPY", symbol: "¥", locale: "en-JP" },
+  { code: "THB", symbol: "฿", locale: "th-TH" },
+  { code: "LKR", symbol: "Rs ", locale: "si-LK" },
+  { code: "NPR", symbol: "Rs ", locale: "ne-NP" },
+  { code: "PKR", symbol: "Rs ", locale: "en-PK" },
+  { code: "BDT", symbol: "৳", locale: "bn-BD" },
+  { code: "CNY", symbol: "¥", locale: "zh-CN" },
+  { code: "HKD", symbol: "HK$", locale: "en-HK" },
+  { code: "KRW", symbol: "₩", locale: "ko-KR" },
+  { code: "IDR", symbol: "Rp", locale: "id-ID" },
+  { code: "MYR", symbol: "RM", locale: "ms-MY" },
+  { code: "PHP", symbol: "₱", locale: "en-PH" },
+  { code: "VND", symbol: "₫", locale: "vi-VN" },
+  { code: "NZD", symbol: "NZ$", locale: "en-NZ" },
+  { code: "CHF", symbol: "CHF ", locale: "de-CH" },
+  { code: "SEK", symbol: "kr", locale: "sv-SE" },
+  { code: "NOK", symbol: "kr", locale: "nb-NO" },
+  { code: "DKK", symbol: "kr", locale: "da-DK" },
+  { code: "ZAR", symbol: "R", locale: "en-ZA" },
+  { code: "SAR", symbol: "SAR ", locale: "ar-SA" },
+  { code: "QAR", symbol: "QAR ", locale: "ar-QA" },
+  { code: "EGP", symbol: "E£", locale: "ar-EG" },
+  { code: "TRY", symbol: "₺", locale: "tr-TR" },
+  { code: "MXN", symbol: "MX$", locale: "es-MX" },
+  { code: "BRL", symbol: "R$", locale: "pt-BR" },
 ];
 
 export function currencyMeta(code) {
@@ -211,7 +235,7 @@ export function currencyMeta(code) {
 export function fmt(n, currencyCode = "INR") {
   const { symbol, locale } = currencyMeta(currencyCode);
   const v = Math.round(n * 100) / 100;
-  const decimals = currencyCode === "JPY" ? 0 : 2;
+  const decimals = ["JPY", "KRW", "VND", "IDR"].includes(currencyCode) ? 0 : 2;
   return (
     (v < 0 ? "-" : "") +
     symbol +

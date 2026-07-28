@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Users, ArrowRight, X, UserPlus, Wallet } from "lucide-react";
@@ -174,9 +175,11 @@ export default function HomePage() {
         {!loadingGroups && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {groups.map((g) => (
-            <button
+            <Link
               key={g.id}
-              onClick={() => router.push(`/g/${g.id}`)}
+              href={`/g/${g.id}`}
+              prefetch
+              className="ledger-card-link"
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -187,6 +190,8 @@ export default function HomePage() {
                 background: "#fff",
                 cursor: "pointer",
                 textAlign: "left",
+                textDecoration: "none",
+                color: "inherit",
               }}
             >
               <div
@@ -212,7 +217,7 @@ export default function HomePage() {
                 </div>
               </div>
               <ArrowRight size={16} color="var(--faint)" />
-            </button>
+            </Link>
           ))}
         </div>
         )}
