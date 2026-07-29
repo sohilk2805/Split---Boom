@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState, use as usePromise } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Receipt, ArrowRight, Check, X, UserPlus } from "lucide-react";
-import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, fmt, SkeletonList, SkeletonRow } from "@/components/ui";
-import { getMe } from "@/lib/session";
+import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, fmt, SkeletonList, SkeletonRow, CATEGORIES, CategoryIcon, FxHint, CURRENCIES } from "@/components/ui";
 import { computeBalances, simplifyDebts } from "@/lib/balances";
+import { getRate } from "@/lib/fx";
 
 export default function GroupPage({ params }) {
   const { groupId } = usePromise(params);
@@ -15,14 +15,19 @@ export default function GroupPage({ params }) {
   const [tab, setTab] = useState("activity");
   const [showAdd, setShowAdd] = useState(false);
   const [settleTxn, setSettleTxn] = useState(null);
+  const [editingExpense, setEditingExpense] = useState(null);
+  const [rates, setRates] = useState({});
 
   useEffect(() => {
-    const m = getMe();
-    if (!m) {
-      router.replace("/");
-      return;
-    }
-    setMe(m);
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((user) => {
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+        setMe(user);
+      });
   }, [router]);
 
   async function load() {
@@ -35,6 +40,8 @@ export default function GroupPage({ params }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, groupId]);
 
+  const displayCurrency = group?.displayCurrency || group?.currency || "INR";
+
   const idToName = useMemo(() => {
     if (!group) return {};
     const m = {};
@@ -42,17 +49,47 @@ export default function GroupPage({ params }) {
     return m;
   }, [group]);
 
+  // Every expense can have its own currency now - fetch a live rate for
+  // each one that differs from the group's display currency.
+  useEffect(() => {
+    if (!group) return;
+    const needed = Array.from(
+      new Set(group.expenses.map((e) => e.currency || group.currency).filter((c) => c !== displayCurrency))
+    );
+    needed.forEach((code) => {
+      if (rates[code] !== undefined) return;
+      getRate(code, displayCurrency).then((r) => {
+        setRates((prev) => ({ ...prev, [code]: r ?? 1 }));
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [group, displayCurrency]);
+
   const balances = useMemo(() => {
     if (!group) return {};
     return computeBalances(
       group.members.map((gm) => gm.user),
       group.expenses,
-      group.settlements
+      group.settlements,
+      rates,
+      displayCurrency
     );
-  }, [group]);
+  }, [group, rates, displayCurrency]);
 
   const txns = useMemo(() => simplifyDebts(balances, idToName), [balances, idToName]);
   const myBalance = me ? balances[me.id] || 0 : 0;
+
+  async function setDisplayCurrency(code) {
+    const res = await fetch(`/api/groups/${groupId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ displayCurrency: code }),
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setGroup((prev) => ({ ...prev, displayCurrency: updated.displayCurrency }));
+    }
+  }
 
   async function addMember(name) {
     if (!name.trim()) return;
@@ -113,7 +150,7 @@ export default function GroupPage({ params }) {
         onBack={() => router.push("/")}
         right={
           <div style={{ fontSize: 12, opacity: 0.8, border: "1px solid rgba(246,243,234,0.4)", borderRadius: 20, padding: "3px 10px" }}>
-            {group.currency}
+            {displayCurrency}
           </div>
         }
       />
@@ -142,8 +179,9 @@ export default function GroupPage({ params }) {
               letterSpacing: -0.5,
             }}
           >
-            {fmt(Math.abs(myBalance), group.currency)}
+            {fmt(Math.abs(myBalance), displayCurrency)}
           </div>
+          <FxHint amount={Math.abs(myBalance)} currency={displayCurrency} style={{ marginTop: 4, color: "rgba(246,243,234,0.65)" }} />
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
           {["activity", "balances"].map((t) => (
@@ -184,6 +222,7 @@ export default function GroupPage({ params }) {
                   <div
                     key={e.id}
                     className="ledger-card ledger-row-enter"
+                    onClick={() => !e.id.startsWith("optimistic-") && setEditingExpense(e)}
                     style={{
                       display: "flex",
                       alignItems: "center",
@@ -192,34 +231,39 @@ export default function GroupPage({ params }) {
                       background: "#fff",
                       borderRadius: 12,
                       border: "1px solid var(--line)",
+                      cursor: e.id.startsWith("optimistic-") ? "default" : "pointer",
                     }}
                   >
-                    <div
-                      style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 8,
-                        background: "var(--paper)",
-                        border: "1px solid var(--line)",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      <Receipt size={17} color="var(--faint)" />
-                    </div>
+                    <CategoryIcon id={e.category} size={17} />
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 14 }}>{e.description}</div>
                       <div style={{ fontSize: 12, color: "var(--faint)" }}>
-                        {e.paidBy.name} paid {fmt(e.amount, group.currency)}
+                        {e.paidBy.name} paid {fmt(e.amount, e.currency || group.currency)}
                       </div>
+                      {e.itemsJson && (
+                        <div style={{ fontSize: 11, color: "var(--faint)", marginTop: 2, fontStyle: "italic" }}>
+                          {(() => {
+                            try {
+                              const parsed = JSON.parse(e.itemsJson);
+                              return `${parsed.length} items: ${parsed.map((it) => it.name).join(", ")}`;
+                            } catch {
+                              return null;
+                            }
+                          })()}
+                        </div>
+                      )}
                     </div>
                     {mySplit && (
                       <div style={{ textAlign: "right", fontSize: 13 }}>
                         <div style={{ color: e.paidById === me.id ? "var(--mint)" : "var(--rust)", fontWeight: 600 }}>
                           {e.paidById === me.id ? "lent " : "your share "}
-                          {fmt(e.paidById === me.id ? e.amount - mySplit.amount : mySplit.amount, group.currency)}
+                          {fmt(e.paidById === me.id ? e.amount - mySplit.amount : mySplit.amount, e.currency || group.currency)}
                         </div>
+                        <FxHint
+                          amount={e.paidById === me.id ? e.amount - mySplit.amount : mySplit.amount}
+                          currency={e.currency || group.currency}
+                          to={displayCurrency}
+                        />
                       </div>
                     )}
                   </div>
@@ -230,8 +274,29 @@ export default function GroupPage({ params }) {
         ) : (
           <div>
             <div style={{ marginBottom: 18 }}>
-              <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>
-                Balances
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+                <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1 }}>
+                  Balances
+                </div>
+                <select
+                  value={displayCurrency}
+                  onChange={(e) => setDisplayCurrency(e.target.value)}
+                  style={{
+                    fontSize: 12,
+                    padding: "3px 6px",
+                    borderRadius: 6,
+                    border: "1px solid var(--line)",
+                    background: "#fff",
+                    color: "var(--faint)",
+                  }}
+                  title="Show balances in"
+                >
+                  {CURRENCIES.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      Show in {c.code}
+                    </option>
+                  ))}
+                </select>
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 {members.map((m) => {
@@ -248,7 +313,7 @@ export default function GroupPage({ params }) {
                         }}
                       >
                         {v > 0.005 ? "+" : ""}
-                        {fmt(v, group.currency)}
+                        {fmt(v, displayCurrency)}
                       </div>
                     </div>
                   );
@@ -304,7 +369,10 @@ export default function GroupPage({ params }) {
                       <ArrowRight size={14} color="var(--faint)" />
                       <span style={{ fontWeight: 600 }}>{t.to}</span>
                       <Avatar name={t.to} size={26} />
-                      <div style={{ flex: 1, textAlign: "right", fontWeight: 700 }}>{fmt(t.amount, group.currency)}</div>
+                      <div style={{ flex: 1, textAlign: "right" }}>
+                        <div style={{ fontWeight: 700 }}>{fmt(t.amount, displayCurrency)}</div>
+                        <FxHint amount={t.amount} currency={displayCurrency} />
+                      </div>
                       {(t.fromId === me.id || t.toId === me.id) && (
                         <button
                           onClick={() => setSettleTxn(t)}
@@ -339,7 +407,7 @@ export default function GroupPage({ params }) {
                         <span>
                           {s.from.name} → {s.to.name}
                         </span>
-                        <span>{fmt(s.amount, group.currency)}</span>
+                        <span>{fmt(s.amount, displayCurrency)}</span>
                       </div>
                     ))}
                   </div>
@@ -366,6 +434,9 @@ export default function GroupPage({ params }) {
               paidById: payload.paidById,
               paidBy: members.find((m) => m.id === payload.paidById),
               splits: payload.splits.map((s) => ({ userId: s.userId, amount: s.amount })),
+              category: payload.category || "other",
+              currency: payload.currency || group.currency,
+              itemsJson: payload.items && payload.items.length > 0 ? JSON.stringify(payload.items) : null,
             };
             setGroup((prev) => ({ ...prev, expenses: [...prev.expenses, optimistic] }));
             setShowAdd(false);
@@ -385,6 +456,55 @@ export default function GroupPage({ params }) {
         />
       )}
 
+      {editingExpense && (
+        <AddExpenseSheet
+          members={members}
+          me={me}
+          currency={group.currency}
+          existing={editingExpense}
+          onClose={() => setEditingExpense(null)}
+          onDelete={async () => {
+            const id = editingExpense.id;
+            setGroup((prev) => ({ ...prev, expenses: prev.expenses.filter((e) => e.id !== id) }));
+            setEditingExpense(null);
+            try {
+              const res = await fetch(`/api/groups/${groupId}/expenses/${id}`, { method: "DELETE" });
+              if (!res.ok) throw new Error("delete failed");
+            } catch {
+              load(); // reconcile if the delete actually failed
+            }
+          }}
+          onSave={async (payload) => {
+            const id = editingExpense.id;
+            const updated = {
+              ...editingExpense,
+              description: payload.description,
+              amount: payload.amount,
+              paidById: payload.paidById,
+              paidBy: members.find((m) => m.id === payload.paidById),
+              splits: payload.splits.map((s) => ({ userId: s.userId, amount: s.amount })),
+              category: payload.category || "other",
+              currency: payload.currency || group.currency,
+              itemsJson: payload.items && payload.items.length > 0 ? JSON.stringify(payload.items) : null,
+            };
+            setGroup((prev) => ({ ...prev, expenses: prev.expenses.map((e) => (e.id === id ? updated : e)) }));
+            setEditingExpense(null);
+
+            try {
+              const res = await fetch(`/api/groups/${groupId}/expenses/${id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              if (!res.ok) throw new Error("save failed");
+              load(); // quietly reconcile
+            } catch {
+              load(); // revert to server truth if the edit failed
+            }
+          }}
+        />
+      )}
+
       {settleTxn && (
         <Sheet title="Confirm settlement" onClose={() => setSettleTxn(null)}>
           <div style={{ textAlign: "center", padding: "10px 0 20px" }}>
@@ -392,7 +512,7 @@ export default function GroupPage({ params }) {
               <strong>{settleTxn.from}</strong> pays <strong>{settleTxn.to}</strong>
             </div>
             <div style={{ fontSize: 30, fontWeight: 700, fontFamily: "Georgia, serif", color: "var(--ledger)" }}>
-              {fmt(settleTxn.amount, group.currency)}
+              {fmt(settleTxn.amount, displayCurrency)}
             </div>
           </div>
           <button style={btnPrimary} onClick={() => recordSettlement(settleTxn)}>
@@ -404,19 +524,62 @@ export default function GroupPage({ params }) {
   );
 }
 
-function AddExpenseSheet({ members, me, currency, onClose, onSave }) {
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [paidById, setPaidById] = useState(me.id);
-  const [splitType, setSplitType] = useState("equal");
-  const [included, setIncluded] = useState(members.map((m) => m.id));
-  const [exactAmounts, setExactAmounts] = useState({});
+function AddExpenseSheet({ members, me, currency, existing, onClose, onSave, onDelete }) {
+  const isEdit = !!existing;
+  const existingItems = existing?.itemsJson ? JSON.parse(existing.itemsJson) : null;
+
+  const [description, setDescription] = useState(existing?.description || "");
+  const [amount, setAmount] = useState(existing ? String(existing.amount) : "");
+  const [paidById, setPaidById] = useState(existing?.paidById || me.id);
+  const [splitType, setSplitType] = useState(existing && !existingItems ? "exact" : "equal");
+  const [included, setIncluded] = useState(existing ? existing.splits.map((s) => s.userId) : members.map((m) => m.id));
+  const [exactAmounts, setExactAmounts] = useState(
+    existing ? Object.fromEntries(existing.splits.map((s) => [s.userId, String(s.amount)])) : {}
+  );
   const [percents, setPercents] = useState({});
+  const [category, setCategory] = useState(existing?.category || "other");
+  const [expenseCurrency, setExpenseCurrency] = useState(existing?.currency || currency);
+  const [itemized, setItemized] = useState(!!existingItems);
+  const [items, setItems] = useState(
+    existingItems ? existingItems.map((it, i) => ({ ...it, id: `it-existing-${i}` })) : []
+  );
+  const [itemName, setItemName] = useState("");
+  const [itemAmount, setItemAmount] = useState("");
+  const [itemMembers, setItemMembers] = useState(members.map((m) => m.id));
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const amt = parseFloat(amount) || 0;
+  const nameById = Object.fromEntries(members.map((m) => [m.id, m.name]));
 
   function toggleMember(id) {
     setIncluded((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+  function toggleItemMember(id) {
+    setItemMembers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function addItem() {
+    const a = parseFloat(itemAmount) || 0;
+    if (!itemName.trim() || a <= 0 || itemMembers.length === 0) return;
+    setItems([...items, { id: `it-${Date.now()}`, name: itemName.trim(), amount: a, memberIds: itemMembers }]);
+    setItemName("");
+    setItemAmount("");
+  }
+  function removeItem(id) {
+    setItems(items.filter((it) => it.id !== id));
+  }
+
+  const itemsTotal = items.reduce((s, it) => s + it.amount, 0);
+
+  function buildSplitsFromItems() {
+    const totals = {};
+    items.forEach((it) => {
+      const share = it.amount / it.memberIds.length;
+      it.memberIds.forEach((id) => {
+        totals[id] = (totals[id] || 0) + share;
+      });
+    });
+    return Object.entries(totals).map(([userId, total]) => ({ userId, amount: Math.round(total * 100) / 100 }));
   }
 
   function buildSplits() {
@@ -436,26 +599,219 @@ function AddExpenseSheet({ members, me, currency, onClose, onSave }) {
     return [];
   }
 
-  const splits = buildSplits();
+  const splits = itemized ? buildSplitsFromItems() : buildSplits();
   const splitSum = splits.reduce((a, s) => a + s.amount, 0);
-  const valid = description.trim() && amt > 0 && included.length > 0 && (splitType === "equal" || Math.abs(splitSum - amt) < 0.02);
+  const finalAmount = itemized ? itemsTotal : amt;
+
+  const valid = itemized
+    ? description.trim() && items.length > 0 && paidById
+    : description.trim() && amt > 0 && included.length > 0 && (splitType === "equal" || Math.abs(splitSum - amt) < 0.02);
 
   function save() {
     if (!valid) return;
-    onSave({ description: description.trim(), amount: amt, paidById, splits });
+    onSave({
+      description: description.trim(),
+      amount: finalAmount,
+      paidById,
+      splits,
+      category,
+      currency: expenseCurrency,
+      items: itemized ? items.map((it) => ({ name: it.name, amount: it.amount, memberIds: it.memberIds })) : undefined,
+    });
   }
 
   return (
-    <Sheet title="Add expense" onClose={onClose}>
+    <Sheet title={isEdit ? "Edit expense" : "Add expense"} onClose={onClose}>
       <input style={inputStyle} placeholder="What was it for?" value={description} onChange={(e) => setDescription(e.target.value)} />
-      <input
-        style={inputStyle}
-        placeholder="Amount"
-        type="number"
-        inputMode="decimal"
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-      />
+
+      <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Category</div>
+      <div style={{ display: "flex", gap: 8, marginBottom: 14, overflowX: "auto", paddingBottom: 4 }}>
+        {CATEGORIES.map((c) => {
+          const Icon = c.icon;
+          const active = category === c.id;
+          return (
+            <button
+              key={c.id}
+              onClick={() => setCategory(c.id)}
+              title={c.label}
+              style={{
+                flexShrink: 0,
+                width: 54,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                gap: 4,
+                padding: "8px 4px",
+                borderRadius: 10,
+                border: `1.5px solid ${active ? c.color : "var(--line)"}`,
+                background: active ? `${c.color}1A` : "#fff",
+                cursor: "pointer",
+              }}
+            >
+              <Icon size={16} color={c.color} />
+              <span style={{ fontSize: 9.5, color: "var(--ink)", textAlign: "center", lineHeight: 1.1 }}>{c.label.split(" ")[0]}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+        <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1 }}>Currency</div>
+        <select
+          value={expenseCurrency}
+          onChange={(e) => setExpenseCurrency(e.target.value)}
+          style={{ borderRadius: 8, border: "1px solid var(--line)", background: "#fff", fontSize: 13, padding: "4px 8px" }}
+        >
+          {CURRENCIES.map((c) => (
+            <option key={c.code} value={c.code}>
+              {c.code}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <button
+        onClick={() => setItemized(!itemized)}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          width: "100%",
+          padding: "10px 14px",
+          borderRadius: 10,
+          border: `1px solid ${itemized ? "var(--ledger)" : "var(--line)"}`,
+          background: itemized ? "rgba(27,67,50,0.06)" : "#fff",
+          cursor: "pointer",
+          marginBottom: 14,
+          fontSize: 13.5,
+          color: "var(--ink)",
+        }}
+      >
+        <span>Itemize this bill (split line items differently)</span>
+        <span
+          style={{
+            width: 34,
+            height: 20,
+            borderRadius: 10,
+            background: itemized ? "var(--ledger)" : "var(--line)",
+            position: "relative",
+            flexShrink: 0,
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              top: 2,
+              left: itemized ? 16 : 2,
+              width: 16,
+              height: 16,
+              borderRadius: "50%",
+              background: "#fff",
+              transition: "left 0.15s ease",
+            }}
+          />
+        </span>
+      </button>
+
+      {!itemized && (
+        <input
+          style={inputStyle}
+          placeholder="Amount"
+          type="number"
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+        />
+      )}
+
+      {itemized && (
+        <div style={{ marginBottom: 14 }}>
+          {items.length > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+              {items.map((it) => (
+                <div
+                  key={it.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "8px 10px",
+                    background: "#fff",
+                    border: "1px solid var(--line)",
+                    borderRadius: 8,
+                    fontSize: 13,
+                  }}
+                >
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontWeight: 600 }}>{it.name}</div>
+                    <div style={{ fontSize: 11, color: "var(--faint)" }}>{it.memberIds.map((id) => nameById[id]).join(", ")}</div>
+                  </div>
+                  <div style={{ fontWeight: 600 }}>{fmt(it.amount, expenseCurrency)}</div>
+                  <X size={15} style={{ cursor: "pointer", color: "var(--faint)" }} onClick={() => removeItem(it.id)} />
+                </div>
+              ))}
+              <div style={{ textAlign: "right", fontSize: 13, fontWeight: 700, color: "var(--ledger)" }}>
+                Total: {fmt(itemsTotal, expenseCurrency)}
+              </div>
+            </div>
+          )}
+
+          <div style={{ background: "#fff", border: "1px dashed var(--line)", borderRadius: 10, padding: 12 }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+              <input
+                placeholder="Item name"
+                value={itemName}
+                onChange={(e) => setItemName(e.target.value)}
+                style={{ flex: 1, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)" }}
+              />
+              <input
+                placeholder="Amount"
+                type="number"
+                inputMode="decimal"
+                value={itemAmount}
+                onChange={(e) => setItemAmount(e.target.value)}
+                style={{ width: 90, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)" }}
+              />
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+              {members.map((m) => (
+                <button
+                  key={m.id}
+                  onClick={() => toggleItemMember(m.id)}
+                  style={{
+                    padding: "4px 10px",
+                    borderRadius: 16,
+                    border: `1px solid ${itemMembers.includes(m.id) ? "var(--ledger)" : "var(--line)"}`,
+                    background: itemMembers.includes(m.id) ? "var(--ledger)" : "#fff",
+                    color: itemMembers.includes(m.id) ? "#fff" : "var(--ink)",
+                    fontSize: 12,
+                    cursor: "pointer",
+                  }}
+                >
+                  {m.name}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={addItem}
+              style={{
+                width: "100%",
+                padding: "8px",
+                borderRadius: 8,
+                border: "none",
+                background: "var(--rust)",
+                color: "#fff",
+                fontSize: 13,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              + Add item
+            </button>
+          </div>
+        </div>
+      )}
+
       <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Paid by</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
         {members.map((m) => (
@@ -477,67 +833,116 @@ function AddExpenseSheet({ members, me, currency, onClose, onSave }) {
         ))}
       </div>
 
-      <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Split</div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {["equal", "exact", "percent"].map((t) => (
-          <button
-            key={t}
-            onClick={() => setSplitType(t)}
-            style={{
-              flex: 1,
-              padding: "7px 0",
-              borderRadius: 8,
-              border: "none",
-              background: splitType === t ? "var(--ink)" : "#eee",
-              color: splitType === t ? "#fff" : "var(--ink)",
-              cursor: "pointer",
-              fontSize: 13,
-              textTransform: "capitalize",
-            }}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
-        {members.map((m) => (
-          <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <input type="checkbox" checked={included.includes(m.id)} onChange={() => toggleMember(m.id)} />
-            <Avatar name={m.name} size={24} />
-            <div style={{ flex: 1, fontSize: 14 }}>{m.name}</div>
-            {splitType === "equal" && included.includes(m.id) && (
-              <div style={{ fontSize: 13, color: "var(--faint)" }}>{fmt(amt / (included.length || 1), currency)}</div>
-            )}
-            {splitType === "exact" && included.includes(m.id) && (
-              <input
-                type="number"
-                placeholder="0.00"
-                value={exactAmounts[m.id] || ""}
-                onChange={(e) => setExactAmounts({ ...exactAmounts, [m.id]: e.target.value })}
-                style={{ width: 70, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--line)" }}
-              />
-            )}
-            {splitType === "percent" && included.includes(m.id) && (
-              <input
-                type="number"
-                placeholder="0"
-                value={percents[m.id] || ""}
-                onChange={(e) => setPercents({ ...percents, [m.id]: e.target.value })}
-                style={{ width: 55, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--line)" }}
-              />
-            )}
+      {!itemized && (
+        <>
+          <div style={{ fontSize: 12, color: "var(--faint)", textTransform: "uppercase", letterSpacing: 1, marginBottom: 8 }}>Split</div>
+          <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
+            {["equal", "exact", "percent"].map((t) => (
+              <button
+                key={t}
+                onClick={() => setSplitType(t)}
+                style={{
+                  flex: 1,
+                  padding: "7px 0",
+                  borderRadius: 8,
+                  border: "none",
+                  background: splitType === t ? "var(--ink)" : "#eee",
+                  color: splitType === t ? "#fff" : "var(--ink)",
+                  cursor: "pointer",
+                  fontSize: 13,
+                  textTransform: "capitalize",
+                }}
+              >
+                {t}
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      {splitType !== "equal" && amt > 0 && (
-        <div style={{ fontSize: 12, color: Math.abs(splitSum - amt) < 0.02 ? "var(--mint)" : "var(--rust)", marginBottom: 12 }}>
-          Split total: {fmt(splitSum, currency)} of {fmt(amt, currency)}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 12 }}>
+            {members.map((m) => (
+              <div key={m.id} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <input type="checkbox" checked={included.includes(m.id)} onChange={() => toggleMember(m.id)} />
+                <Avatar name={m.name} size={24} />
+                <div style={{ flex: 1, fontSize: 14 }}>{m.name}</div>
+                {splitType === "equal" && included.includes(m.id) && (
+                  <div style={{ fontSize: 13, color: "var(--faint)" }}>{fmt(amt / (included.length || 1), expenseCurrency)}</div>
+                )}
+                {splitType === "exact" && included.includes(m.id) && (
+                  <input
+                    type="number"
+                    placeholder="0.00"
+                    value={exactAmounts[m.id] || ""}
+                    onChange={(e) => setExactAmounts({ ...exactAmounts, [m.id]: e.target.value })}
+                    style={{ width: 70, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--line)" }}
+                  />
+                )}
+                {splitType === "percent" && included.includes(m.id) && (
+                  <input
+                    type="number"
+                    placeholder="0"
+                    value={percents[m.id] || ""}
+                    onChange={(e) => setPercents({ ...percents, [m.id]: e.target.value })}
+                    style={{ width: 55, padding: "4px 6px", borderRadius: 6, border: "1px solid var(--line)" }}
+                  />
+                )}
+              </div>
+            ))}
+          </div>
+          {splitType !== "equal" && amt > 0 && (
+            <div style={{ fontSize: 12, color: Math.abs(splitSum - amt) < 0.02 ? "var(--mint)" : "var(--rust)", marginBottom: 12 }}>
+              Split total: {fmt(splitSum, expenseCurrency)} of {fmt(amt, expenseCurrency)}
+            </div>
+          )}
+        </>
+      )}
+
+      {itemized && items.length > 0 && (
+        <div style={{ fontSize: 12, color: "var(--faint)", marginBottom: 12 }}>
+          Splits computed automatically from items: {splits.map((s) => `${nameById[s.userId]} ${fmt(s.amount, expenseCurrency)}`).join(", ")}
         </div>
       )}
+
       <button style={{ ...btnPrimary, opacity: valid ? 1 : 0.5 }} disabled={!valid} onClick={save}>
-        Save expense
+        {isEdit ? "Save changes" : "Save expense"}
       </button>
+
+      {isEdit && onDelete && (
+        <div style={{ marginTop: 12 }}>
+          {!confirmDelete ? (
+            <button
+              onClick={() => setConfirmDelete(true)}
+              style={{
+                width: "100%",
+                padding: "11px",
+                borderRadius: 10,
+                border: "1px solid var(--rust)",
+                background: "none",
+                color: "var(--rust)",
+                fontSize: 14,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              Delete expense
+            </button>
+          ) : (
+            <div style={{ display: "flex", gap: 8 }}>
+              <button
+                onClick={() => setConfirmDelete(false)}
+                style={{ flex: 1, padding: "11px", borderRadius: 10, border: "1px solid var(--line)", background: "#fff", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={onDelete}
+                style={{ flex: 1, padding: "11px", borderRadius: 10, border: "none", background: "var(--rust)", color: "#fff", fontWeight: 600, cursor: "pointer" }}
+              >
+                Confirm delete
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </Sheet>
   );
 }

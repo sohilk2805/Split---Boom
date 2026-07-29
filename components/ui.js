@@ -1,6 +1,44 @@
 "use client";
 
-import { X, ChevronLeft, Wallet } from "lucide-react";
+import { X, ChevronLeft, Wallet, UtensilsCrossed, Car, Home, ShoppingBag, Ticket, ShoppingCart, Zap, Plane, Receipt } from "lucide-react";
+import { useEffect, useState } from "react";
+import { getRate } from "@/lib/fx";
+
+export const CATEGORIES = [
+  { id: "food", label: "Food & Drink", icon: UtensilsCrossed, color: "#B5533C" },
+  { id: "transport", label: "Transport", icon: Car, color: "#3D6B4F" },
+  { id: "stay", label: "Stay", icon: Home, color: "#7A6C4F" },
+  { id: "shopping", label: "Shopping", icon: ShoppingBag, color: "#8A4B3B" },
+  { id: "entertainment", label: "Entertainment", icon: Ticket, color: "#4A5B3F" },
+  { id: "groceries", label: "Groceries", icon: ShoppingCart, color: "#1B4332" },
+  { id: "utilities", label: "Utilities", icon: Zap, color: "#B08B3C" },
+  { id: "travel", label: "Travel", icon: Plane, color: "#3D5A80" },
+  { id: "other", label: "Other", icon: Receipt, color: "#8C8570" },
+];
+
+export function categoryMeta(id) {
+  return CATEGORIES.find((c) => c.id === id) || CATEGORIES[CATEGORIES.length - 1];
+}
+
+export function CategoryIcon({ id, size = 18 }) {
+  const { icon: Icon, color } = categoryMeta(id);
+  return (
+    <div
+      style={{
+        width: size + 22,
+        height: size + 22,
+        borderRadius: 10,
+        background: `${color}1A`,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <Icon size={size} color={color} />
+    </div>
+  );
+}
 
 export function Avatar({ name, size = 36 }) {
   const colors = ["#1B4332", "#B5533C", "#7A6C4F", "#3D6B4F", "#8A4B3B", "#4A5B3F"];
@@ -192,41 +230,8 @@ export const btnPrimary = {
   transition: "transform 0.1s ease, opacity 0.15s ease",
 };
 
-export const CURRENCIES = [
-  { code: "INR", symbol: "₹", locale: "en-IN" },
-  { code: "USD", symbol: "$", locale: "en-US" },
-  { code: "EUR", symbol: "€", locale: "en-IE" },
-  { code: "GBP", symbol: "£", locale: "en-GB" },
-  { code: "AED", symbol: "AED ", locale: "en-AE" },
-  { code: "AUD", symbol: "A$", locale: "en-AU" },
-  { code: "CAD", symbol: "C$", locale: "en-CA" },
-  { code: "SGD", symbol: "S$", locale: "en-SG" },
-  { code: "JPY", symbol: "¥", locale: "en-JP" },
-  { code: "THB", symbol: "฿", locale: "th-TH" },
-  { code: "LKR", symbol: "Rs ", locale: "si-LK" },
-  { code: "NPR", symbol: "Rs ", locale: "ne-NP" },
-  { code: "PKR", symbol: "Rs ", locale: "en-PK" },
-  { code: "BDT", symbol: "৳", locale: "bn-BD" },
-  { code: "CNY", symbol: "¥", locale: "zh-CN" },
-  { code: "HKD", symbol: "HK$", locale: "en-HK" },
-  { code: "KRW", symbol: "₩", locale: "ko-KR" },
-  { code: "IDR", symbol: "Rp", locale: "id-ID" },
-  { code: "MYR", symbol: "RM", locale: "ms-MY" },
-  { code: "PHP", symbol: "₱", locale: "en-PH" },
-  { code: "VND", symbol: "₫", locale: "vi-VN" },
-  { code: "NZD", symbol: "NZ$", locale: "en-NZ" },
-  { code: "CHF", symbol: "CHF ", locale: "de-CH" },
-  { code: "SEK", symbol: "kr", locale: "sv-SE" },
-  { code: "NOK", symbol: "kr", locale: "nb-NO" },
-  { code: "DKK", symbol: "kr", locale: "da-DK" },
-  { code: "ZAR", symbol: "R", locale: "en-ZA" },
-  { code: "SAR", symbol: "SAR ", locale: "ar-SA" },
-  { code: "QAR", symbol: "QAR ", locale: "ar-QA" },
-  { code: "EGP", symbol: "E£", locale: "ar-EG" },
-  { code: "TRY", symbol: "₺", locale: "tr-TR" },
-  { code: "MXN", symbol: "MX$", locale: "es-MX" },
-  { code: "BRL", symbol: "R$", locale: "pt-BR" },
-];
+import { CURRENCIES } from "@/lib/currencies";
+export { CURRENCIES } from "@/lib/currencies";
 
 export function currencyMeta(code) {
   return CURRENCIES.find((c) => c.code === code) || CURRENCIES[0];
@@ -240,5 +245,31 @@ export function fmt(n, currencyCode = "INR") {
     (v < 0 ? "-" : "") +
     symbol +
     Math.abs(v).toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
+  );
+}
+
+// Shows a small "≈ ₹X" line under an amount when the group's currency isn't INR.
+// Fetches a live rate once (cached for the session) and fails silently if offline.
+export function FxHint({ amount, currency, to = "INR", style }) {
+  const [rate, setRate] = useState(null);
+
+  useEffect(() => {
+    if (currency === to) return;
+    let cancelled = false;
+    setRate(null);
+    getRate(currency, to).then((r) => {
+      if (!cancelled) setRate(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currency, to]);
+
+  if (currency === to || !rate) return null;
+
+  return (
+    <div style={{ fontSize: 11, color: "var(--faint)", opacity: 0.85, ...style }}>
+      ≈ {fmt(amount * rate, to)}
+    </div>
   );
 }

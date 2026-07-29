@@ -3,16 +3,14 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Users, ArrowRight, X, UserPlus, Wallet } from "lucide-react";
+import { Plus, Users, ArrowRight, X, UserPlus, LogOut } from "lucide-react";
 import { Avatar, Screen, TopBar, Fab, Sheet, inputStyle, btnPrimary, CURRENCIES, SkeletonList } from "@/components/ui";
-import { getMe, setMe as saveMe, clearMe } from "@/lib/session";
 
 export default function HomePage() {
   const router = useRouter();
-  const [me, setMeState] = useState(undefined); // undefined = not loaded yet
+  const [me, setMeState] = useState(undefined); // undefined = not checked yet
   const [users, setUsers] = useState([]);
   const [groups, setGroups] = useState([]);
-  const [nameInput, setNameInput] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [members, setMembers] = useState([]);
@@ -21,18 +19,26 @@ export default function HomePage() {
   const [loadingGroups, setLoadingGroups] = useState(true);
 
   useEffect(() => {
-    setMeState(getMe());
-    fetch("/api/users")
-      .then((r) => r.json())
-      .then(setUsers)
-      .catch(() => {});
-  }, []);
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((user) => {
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
+        setMeState(user);
+      });
+  }, [router]);
 
   useEffect(() => {
     if (!me) return;
     setMembers([me.name]);
+    fetch("/api/users")
+      .then((r) => (r.ok ? r.json() : []))
+      .then(setUsers)
+      .catch(() => {});
     setLoadingGroups(true);
-    fetch(`/api/groups?userId=${me.id}`)
+    fetch("/api/groups")
       .then((r) => r.json())
       .then((gs) => {
         setGroups(gs);
@@ -40,17 +46,9 @@ export default function HomePage() {
       });
   }, [me]);
 
-  async function login(name) {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    const res = await fetch("/api/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: trimmed }),
-    });
-    const user = await res.json();
-    saveMe(user);
-    setMeState(user);
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.replace("/login");
   }
 
   const [creating, setCreating] = useState(false);
@@ -81,85 +79,18 @@ export default function HomePage() {
     );
   }
 
-  if (!me) {
-    return (
-      <Screen>
-        <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", minHeight: "100vh", padding: 28 }}>
-          <div style={{ textAlign: "center", marginBottom: 36 }}>
-            <div
-              style={{
-                width: 64,
-                height: 64,
-                borderRadius: 16,
-                background: "var(--ledger)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                margin: "0 auto 16px",
-              }}
-            >
-              <Wallet size={30} color="var(--paper)" />
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 700, fontFamily: "Georgia, serif" }}>Ledger</div>
-            <div style={{ color: "var(--faint)", fontSize: 14, marginTop: 4 }}>split fair, settle simple</div>
-          </div>
-          <input
-            style={inputStyle}
-            placeholder="Enter your name to continue"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && login(nameInput)}
-          />
-          <button style={btnPrimary} onClick={() => login(nameInput)}>
-            Continue
-          </button>
-          {users.length > 0 && (
-            <div style={{ marginTop: 24 }}>
-              <div style={{ fontSize: 12, color: "var(--faint)", marginBottom: 8, textTransform: "uppercase", letterSpacing: 1 }}>
-                Known people
-              </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {users.map((u) => (
-                  <button
-                    key={u.id}
-                    onClick={() => login(u.name)}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 6,
-                      padding: "6px 12px 6px 6px",
-                      borderRadius: 20,
-                      border: "1px solid var(--line)",
-                      background: "#fff",
-                      cursor: "pointer",
-                      fontSize: 13,
-                    }}
-                  >
-                    <Avatar name={u.name} size={22} />
-                    {u.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </Screen>
-    );
-  }
-
   return (
     <Screen>
       <TopBar
         title="Your groups"
         right={
           <button
-            onClick={() => {
-              clearMe();
-              setMeState(null);
-            }}
-            style={{ background: "none", border: "none", cursor: "pointer" }}
+            onClick={logout}
+            title="Log out"
+            style={{ background: "none", border: "none", cursor: "pointer", display: "flex", alignItems: "center", gap: 8 }}
           >
             <Avatar name={me.name} size={28} />
+            <LogOut size={16} color="var(--paper)" style={{ opacity: 0.8 }} />
           </button>
         }
       />

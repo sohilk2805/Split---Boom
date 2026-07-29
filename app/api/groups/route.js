@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
 
-// GET /api/groups?userId=xxx - groups the given user belongs to
-export async function GET(req) {
-  const { searchParams } = new URL(req.url);
-  const userId = searchParams.get("userId");
-  if (!userId) return NextResponse.json({ error: "userId is required" }, { status: 400 });
+// GET /api/groups - groups the logged-in user belongs to
+export async function GET() {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
   const groups = await prisma.group.findMany({
-    where: { members: { some: { userId } } },
+    where: { members: { some: { userId: sessionUser.id } } },
     include: { members: { include: { user: true } } },
     orderBy: { createdAt: "desc" },
   });
@@ -21,11 +21,14 @@ const SUPPORTED_CURRENCIES = [
   "ZAR", "SAR", "QAR", "EGP", "TRY", "MXN", "BRL",
 ];
 
-// POST /api/groups { name, memberNames: string[], currency? } - creates a group, upserting any new member by name
+// POST /api/groups { name, memberNames: string[], currency? } - creates a group, upserting any new (unclaimed) member by name
 export async function POST(req) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+
   const { name, memberNames, currency } = await req.json();
   const trimmedName = (name || "").trim();
-  const names = Array.from(new Set((memberNames || []).map((n) => n.trim()).filter(Boolean)));
+  const names = Array.from(new Set([sessionUser.name, ...(memberNames || []).map((n) => n.trim()).filter(Boolean)]));
   const cur = SUPPORTED_CURRENCIES.includes(currency) ? currency : "INR";
 
   if (!trimmedName || names.length < 2) {
@@ -33,7 +36,11 @@ export async function POST(req) {
   }
 
   const users = await Promise.all(
-    names.map((n) => prisma.user.upsert({ where: { name: n }, update: {}, create: { name: n } }))
+    names.map((n) =>
+      n === sessionUser.name
+        ? Promise.resolve(sessionUser)
+        : prisma.user.upsert({ where: { name: n }, update: {}, create: { name: n } })
+    )
   );
 
   const group = await prisma.group.create({

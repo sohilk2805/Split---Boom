@@ -8,9 +8,10 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  name      String   @unique
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  name         String   @unique
+  passwordHash String?
+  createdAt    DateTime @default(now())
 
   memberships   GroupMember[]
   paidExpenses  Expense[]      @relation("PaidBy")
@@ -20,10 +21,11 @@ model User {
 }
 
 model Group {
-  id        String   @id @default(cuid())
-  name      String
-  currency  String   @default("INR")
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  name            String
+  currency        String   @default("INR")
+  displayCurrency String?
+  createdAt       DateTime @default(now())
 
   members      GroupMember[]
   expenses     Expense[]
@@ -46,6 +48,9 @@ model Expense {
   description String
   amount      Float
   paidById    String
+  category    String   @default("other")
+  currency    String   @default("INR")
+  itemsJson   String?
   createdAt   DateTime @default(now())
 
   group   Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)

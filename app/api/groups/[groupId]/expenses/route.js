@@ -1,14 +1,35 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/auth";
+import { CURRENCY_CODES } from "@/lib/currencies";
+
+const VALID_CATEGORIES = ["food", "transport", "stay", "shopping", "entertainment", "groceries", "utilities", "travel", "other"];
+
+async function assertMember(groupId, userId) {
+  const membership = await prisma.groupMember.findUnique({ where: { groupId_userId: { groupId, userId } } });
+  return !!membership;
+}
 
 // POST /api/groups/:groupId/expenses
-// body: { description, amount, paidById, splits: [{ userId, amount }] }
+// body: { description, amount, paidById, splits: [{ userId, amount }], category?, currency?, items?: [{ name, amount, memberIds }] }
 export async function POST(req, { params }) {
+  const sessionUser = await getSessionUser();
+  if (!sessionUser) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+
   const { groupId } = await params;
-  const { description, amount, paidById, splits } = await req.json();
+  if (!(await assertMember(groupId, sessionUser.id))) {
+    return NextResponse.json({ error: "Not a member of this group" }, { status: 403 });
+  }
+
+  const group = await prisma.group.findUnique({ where: { id: groupId } });
+  if (!group) return NextResponse.json({ error: "Group not found" }, { status: 404 });
+
+  const { description, amount, paidById, splits, category, currency, items } = await req.json();
 
   const trimmedDesc = (description || "").trim();
   const amt = Number(amount);
+  const cat = VALID_CATEGORIES.includes(category) ? category : "other";
+  const cur = CURRENCY_CODES.includes(currency) ? currency : group.currency;
 
   if (!trimmedDesc || !amt || amt <= 0 || !paidById || !Array.isArray(splits) || splits.length === 0) {
     return NextResponse.json({ error: "Invalid expense payload" }, { status: 400 });
@@ -25,6 +46,9 @@ export async function POST(req, { params }) {
       description: trimmedDesc,
       amount: amt,
       paidById,
+      category: cat,
+      currency: cur,
+      itemsJson: Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null,
       splits: {
         create: splits.map((s) => ({ userId: s.userId, amount: Number(s.amount) })),
       },
